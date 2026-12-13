@@ -1,72 +1,45 @@
-"""Tests for Yahoo Finance component."""
+"""Tests for Yahoo Finance component setup and config-entry support."""
 
 from datetime import timedelta
-from unittest.mock import AsyncMock, MagicMock, PropertyMock, patch
+from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
+from homeassistant.const import CONF_SCAN_INTERVAL
+from homeassistant.core import HomeAssistant
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
-from custom_components.yahoofinance import convert_to_float
+from custom_components.yahoofinance import (
+    async_setup,
+    async_setup_entry,
+    build_domain_config,
+    build_entry_config,
+    convert_to_float,
+)
+from custom_components.yahoofinance.api import resolve_scan_interval
 from custom_components.yahoofinance.const import (
     CONF_DECIMAL_PLACES,
-    CONF_INCLUDE_DIVIDEND_VALUES,
-    CONF_INCLUDE_FIFTY_DAY_VALUES,
-    CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
-    CONF_INCLUDE_POST_VALUES,
-    CONF_INCLUDE_PRE_VALUES,
-    CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
-    CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT,
-    CONF_SHOW_OFF_MARKET_VALUES,
-    CONF_SHOW_TRENDING_ICON,
     CONF_SYMBOLS,
     DEFAULT_CONF_DECIMAL_PLACES,
-    DEFAULT_CONF_INCLUDE_DIVIDEND_VALUES,
-    DEFAULT_CONF_INCLUDE_FIFTY_DAY_VALUES,
-    DEFAULT_CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
-    DEFAULT_CONF_INCLUDE_POST_VALUES,
-    DEFAULT_CONF_INCLUDE_PRE_VALUES,
-    DEFAULT_CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
-    DEFAULT_CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT,
-    DEFAULT_CONF_SHOW_OFF_MARKET_VALUES,
-    DEFAULT_CONF_SHOW_TRENDING_ICON,
+    DEFAULT_OPTIONS,
     DEFAULT_SCAN_INTERVAL,
+    DEFAULT_SCAN_INTERVAL_OPTION,
     DOMAIN,
-    HASS_DATA_CONFIG,
-    HASS_DATA_COORDINATORS,
     MANUAL_SCAN_INTERVAL,
     MINIMUM_SCAN_INTERVAL,
     SERVICE_REFRESH,
 )
+from custom_components.yahoofinance.coordinator import YahooFinanceRuntimeData
 from custom_components.yahoofinance.dataclasses import SymbolDefinition
-from homeassistant.const import CONF_SCAN_INTERVAL
-from homeassistant.core import HomeAssistant
-from homeassistant.setup import async_setup_component
 
-from . import TEST_CRUMB, TEST_SYMBOL
+from . import TEST_SYMBOL
 
 SAMPLE_CONFIG = {DOMAIN: {CONF_SYMBOLS: [TEST_SYMBOL]}}
-YSUC = "custom_components.yahoofinance.YahooSymbolUpdateCoordinator"
-YCC = "custom_components.yahoofinance.CrumbCoordinator"
-DEFAULT_OPTIONAL_CONFIG = {
-    CONF_DECIMAL_PLACES: DEFAULT_CONF_DECIMAL_PLACES,
-    CONF_INCLUDE_FIFTY_DAY_VALUES: DEFAULT_CONF_INCLUDE_FIFTY_DAY_VALUES,
-    CONF_INCLUDE_POST_VALUES: DEFAULT_CONF_INCLUDE_POST_VALUES,
-    CONF_INCLUDE_PRE_VALUES: DEFAULT_CONF_INCLUDE_PRE_VALUES,
-    CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES: DEFAULT_CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
-    CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL,
-    CONF_SHOW_TRENDING_ICON: DEFAULT_CONF_SHOW_TRENDING_ICON,
-    CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT: DEFAULT_CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT,
-    CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES: DEFAULT_CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
-    CONF_INCLUDE_DIVIDEND_VALUES: DEFAULT_CONF_INCLUDE_DIVIDEND_VALUES,
-    CONF_SHOW_OFF_MARKET_VALUES: DEFAULT_CONF_SHOW_OFF_MARKET_VALUES,
-}
 
 
 @pytest.mark.parametrize(
     "domain_config",
     [
-        # a is invalid interval
         {CONF_SYMBOLS: ["xyz"], CONF_SCAN_INTERVAL: "a"},
-        # less than MINIMUM_SCAN_INTERVAL
         {
             CONF_SYMBOLS: ["xyz"],
             CONF_SCAN_INTERVAL: MINIMUM_SCAN_INTERVAL + timedelta(seconds=-1),
@@ -77,239 +50,84 @@ DEFAULT_OPTIONAL_CONFIG = {
 async def test_invalid_global_scan_interval(
     hass: HomeAssistant, domain_config, enable_custom_integrations: None
 ) -> None:
-    """Check for invalid scan_interval."""
+    """Check for invalid scan_interval in YAML."""
+    from homeassistant.setup import async_setup_component
+
     assert await async_setup_component(hass, DOMAIN, {DOMAIN: domain_config}) is False
 
 
 @pytest.mark.parametrize(
-    ("domain_config", "expected_partial_config"),
+    ("domain_config", "expected_interval"),
     [
+        ({CONF_SYMBOLS: ["xyz"]}, DEFAULT_SCAN_INTERVAL),
+        ({CONF_SYMBOLS: [{"symbol": "xyz"}]}, DEFAULT_SCAN_INTERVAL),
         (
-            # Simple format - no scan_interval defaults to DEFAULT_SCAN_INTERVAL
-            {CONF_SYMBOLS: ["xyz"]},
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=DEFAULT_SCAN_INTERVAL)
-                ]
-            },
+            {CONF_SYMBOLS: ["xyz"], CONF_SCAN_INTERVAL: 3600},
+            timedelta(hours=1),
         ),
         (
-            # Expanded format - no scan_interval defaults to DEFAULT_SCAN_INTERVAL
-            {CONF_SYMBOLS: [{"symbol": "xyz"}]},
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=DEFAULT_SCAN_INTERVAL)
-                ]
-            },
+            {CONF_SYMBOLS: ["xyz"], CONF_SCAN_INTERVAL: MANUAL_SCAN_INTERVAL},
+            MANUAL_SCAN_INTERVAL,
         ),
         (
-            # Mix of Simple and expanded formats - no scan_interval defaults to DEFAULT_SCAN_INTERVAL
-            {CONF_SYMBOLS: [{"symbol": "xyz"}, "abc"]},
             {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=DEFAULT_SCAN_INTERVAL),
-                    SymbolDefinition("ABC", scan_interval=DEFAULT_SCAN_INTERVAL),
-                ]
-            },
-        ),
-        (
-            # Simple format - Duplicate removed, scan_interval defaults to DEFAULT_SCAN_INTERVAL
-            {CONF_SYMBOLS: ["xyz", "xyz"]},
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=DEFAULT_SCAN_INTERVAL)
-                ]
-            },
-        ),
-        (
-            # Mixed formats - duplicate removed, scan_interval defaults to DEFAULT_SCAN_INTERVAL
-            {CONF_SYMBOLS: [{"symbol": "xyz"}, "xyz"]},
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=DEFAULT_SCAN_INTERVAL)
-                ]
-            },
-        ),
-        (
-            # Simple format - custom global scan interval
-            {
-                CONF_SYMBOLS: ["xyz"],
-                CONF_SCAN_INTERVAL: 3600,
-                CONF_DECIMAL_PLACES: 3,
-            },
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=timedelta(seconds=3600))
-                ],
-                CONF_SCAN_INTERVAL: timedelta(hours=1),
-                CONF_DECIMAL_PLACES: 3,
-            },
-        ),
-        (
-            # Expanded format - custom global scan interval
-            {
-                CONF_SYMBOLS: [{"symbol": "xyz"}],
-                CONF_SCAN_INTERVAL: 3600,
-                CONF_DECIMAL_PLACES: 3,
-            },
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=timedelta(seconds=3600))
-                ],
-                CONF_SCAN_INTERVAL: timedelta(hours=1),
-                CONF_DECIMAL_PLACES: 3,
-            },
-        ),
-        (
-            # Simple format - MANUAL_SCAN_INTERVAL global scan interval
-            {
-                CONF_SYMBOLS: ["xyz"],
-                CONF_SCAN_INTERVAL: MANUAL_SCAN_INTERVAL,
-            },
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=MANUAL_SCAN_INTERVAL)
-                ],
-                CONF_SCAN_INTERVAL: MANUAL_SCAN_INTERVAL,
-            },
-        ),
-        (
-            # Expanded format - MANUAL_SCAN_INTERVAL global scan interval
-            {
-                CONF_SYMBOLS: [{"symbol": "xyz"}],
-                CONF_SCAN_INTERVAL: MANUAL_SCAN_INTERVAL,
-            },
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=MANUAL_SCAN_INTERVAL)
-                ],
-                CONF_SCAN_INTERVAL: MANUAL_SCAN_INTERVAL,
-            },
-        ),
-        (
-            # Expanded format - override None scan interval
-            {
-                CONF_SYMBOLS: [
-                    {"symbol": "xyz", "scan_interval": MANUAL_SCAN_INTERVAL}
-                ],
+                CONF_SYMBOLS: [{"symbol": "xyz", "scan_interval": MANUAL_SCAN_INTERVAL}],
                 CONF_SCAN_INTERVAL: 3600,
             },
-            {
-                CONF_SYMBOLS: [
-                    SymbolDefinition("XYZ", scan_interval=MANUAL_SCAN_INTERVAL)
-                ],
-                CONF_SCAN_INTERVAL: timedelta(hours=1),
-            },
+            MANUAL_SCAN_INTERVAL,
         ),
     ],
 )
-async def test_scan_interval(
-    hass: HomeAssistant,
-    domain_config,
-    expected_partial_config,
-    enable_custom_integrations: None,
-) -> None:
-    """Component setup refreshed data coordinator and loads the platform."""
-
-    mock_instance = MagicMock()
-    type(mock_instance).async_refresh = AsyncMock(return_value=None)
-    type(mock_instance).async_request_refresh = AsyncMock(return_value=None)
-    type(mock_instance).data = PropertyMock(return_value=None)
-    type(mock_instance).last_update_success = PropertyMock(return_value=False)
-
-    with (
-        patch(YSUC, return_value=mock_instance),
-        patch(f"{YCC}.try_get_crumb_cookies", AsyncMock(return_value=TEST_CRUMB)),
-    ):
-        config = {DOMAIN: domain_config}
-
-        assert await async_setup_component(hass, DOMAIN, config) is True
-        await hass.async_block_till_done()
-
-        assert DOMAIN in hass.data
-
-        expected_config = DEFAULT_OPTIONAL_CONFIG.copy()
-        expected_config.update(expected_partial_config)
-
-        assert expected_config == hass.data[DOMAIN][HASS_DATA_CONFIG]
+def test_build_domain_config_scan_interval(domain_config, expected_interval) -> None:
+    """YAML scan intervals are resolved and applied to each symbol."""
+    config = build_domain_config({DOMAIN: domain_config})
+    assert config[CONF_SCAN_INTERVAL] == resolve_scan_interval(
+        domain_config.get(CONF_SCAN_INTERVAL)
+    )
+    assert all(
+        symbol.scan_interval == expected_interval for symbol in config[CONF_SYMBOLS]
+    )
+    assert config[CONF_DECIMAL_PLACES] == DEFAULT_CONF_DECIMAL_PLACES
 
 
-async def test_setup_optionally_requests_coordinator_refresh(
-    hass: HomeAssistant, enable_custom_integrations: None
-) -> None:
-    """Component setup requests data coordinator refresh if it failed to load data."""
-
-    mock_instance = MagicMock()
-    type(mock_instance).async_refresh = AsyncMock(return_value=None)
-    type(mock_instance).async_request_refresh = AsyncMock(return_value=None)
-    type(mock_instance).data = PropertyMock(return_value=None)
-    type(mock_instance).last_update_success = PropertyMock(return_value=False)
-
-    with (
-        patch(YSUC, return_value=mock_instance),
-        patch(f"{YCC}.try_get_crumb_cookies", AsyncMock(return_value=TEST_CRUMB)),
-    ):
-        assert await async_setup_component(hass, DOMAIN, SAMPLE_CONFIG) is True
-        await hass.async_block_till_done()
-
-        assert mock_instance.async_refresh.call_count == 1
-        assert mock_instance.async_request_refresh.call_count == 1
-
-
-async def test_refresh_symbols_service(
-    hass: HomeAssistant,
-    enable_custom_integrations: None,
-) -> None:
-    """Test refresh_symbols service callback."""
-
-    with (
-        patch(f"{YCC}.try_get_crumb_cookies", AsyncMock(return_value=TEST_CRUMB)),
-        patch(
-            f"{YSUC}._async_update_data", AsyncMock(return_value=None)
-        ) as mock_async_request_refresh,
-    ):
-        assert await async_setup_component(hass, DOMAIN, SAMPLE_CONFIG) is True
-        await hass.async_block_till_done()
-        assert mock_async_request_refresh.call_count == 1
-
-        await hass.services.async_call(
-            DOMAIN,
-            SERVICE_REFRESH,
-            {},
-            blocking=True,
-        )
-        await hass.async_block_till_done()
-        assert mock_async_request_refresh.call_count == 2
-
-        coordinators = hass.data[DOMAIN][HASS_DATA_COORDINATORS]
-        coord = list(coordinators.values())[0]
-        await coord.async_shutdown()
+def test_build_entry_config_merges_options() -> None:
+    """Config-entry options are merged with the stored symbol list."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_SYMBOLS: ["baba", "600519.ss"]},
+        options={
+            CONF_DECIMAL_PLACES: 3,
+            CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL_OPTION,
+            "target_currency": "CNY",
+        },
+    )
+    config = build_entry_config(entry)
+    assert config[CONF_DECIMAL_PLACES] == 3
+    assert config[CONF_SCAN_INTERVAL] == DEFAULT_SCAN_INTERVAL
+    assert [symbol.symbol for symbol in config[CONF_SYMBOLS]] == ["BABA", "600519.SS"]
+    assert all(symbol.target_currency == "CNY" for symbol in config[CONF_SYMBOLS])
 
 
 @pytest.mark.parametrize(
     ("sym1", "sym2", "expected"),
     [
-        (SymbolDefinition("ABC"), SymbolDefinition("ABC"), True),  # Same symbol
-        (SymbolDefinition("ABC"), SymbolDefinition("DEF"), False),  # Different symbol
-        # Same target_currency
+        (SymbolDefinition("ABC"), SymbolDefinition("ABC"), True),
+        (SymbolDefinition("ABC"), SymbolDefinition("DEF"), False),
         (
             SymbolDefinition("ABC", target_currency="USD"),
             SymbolDefinition("ABC", target_currency="USD"),
             True,
         ),
-        # Different target_currency
         (
             SymbolDefinition("ABC", target_currency="USD"),
             SymbolDefinition("ABC", target_currency="EUR"),
             False,
         ),
-        # Same scan_interval
         (
             SymbolDefinition("ABC", scan_interval=timedelta(seconds=20)),
             SymbolDefinition("ABC", scan_interval=timedelta(seconds=20)),
             True,
         ),
-        # Different scan_interval
         (
             SymbolDefinition("ABC", scan_interval=timedelta(seconds=20)),
             SymbolDefinition("ABC", scan_interval=timedelta(seconds=10)),
@@ -321,7 +139,6 @@ def test_symbol_definition_comparison(
     sym1: SymbolDefinition, sym2: SymbolDefinition, expected: bool
 ) -> None:
     """Test SymbolDefinition instance comparison."""
-
     if expected:
         assert sym1 == sym2
         assert hash(sym1) == hash(sym2)
@@ -344,3 +161,94 @@ def test_symbol_definition_comparison(
 def test_convert_to_float(value, expected) -> None:
     """Tests float conversion."""
     assert convert_to_float(value) == expected
+
+
+async def test_setup_entry(
+    hass: HomeAssistant, enable_custom_integrations: None
+) -> None:
+    """Config entry setup creates a coordinator and forwards the sensor platform."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_SYMBOLS: ["BABA", "600519.SS", "9988.HK"]},
+        options=dict(DEFAULT_OPTIONS),
+    )
+    entry.add_to_hass(hass)
+
+    mock_coordinator = MagicMock()
+    mock_coordinator.async_config_entry_first_refresh = AsyncMock()
+
+    with (
+        patch(
+            "custom_components.yahoofinance.async_create_clientsession",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.yahoofinance.CrumbCoordinator.get_static_instance"
+        ) as mock_get_instance,
+        patch(
+            "custom_components.yahoofinance.YahooSymbolUpdateCoordinator",
+            return_value=mock_coordinator,
+        ) as mock_ctor,
+        patch.object(
+            hass.config_entries, "async_forward_entry_setups", new=AsyncMock()
+        ) as mock_forward,
+    ):
+        mock_get_instance.return_value.try_get_crumb_cookies = AsyncMock(
+            return_value="crumb"
+        )
+        assert await async_setup_entry(hass, entry)
+
+    assert mock_ctor.call_count == 1
+    assert mock_coordinator.async_config_entry_first_refresh.await_count == 1
+    assert mock_forward.called
+    assert list(entry.runtime_data.coordinators) == [DEFAULT_SCAN_INTERVAL]
+    assert set(mock_ctor.call_args.args[0]) == {"BABA", "600519.SS", "9988.HK"}
+
+
+async def test_setup_entry_crumb_failure_raises_not_ready(
+    hass: HomeAssistant, enable_custom_integrations: None
+) -> None:
+    """Missing crumb/cookies makes Home Assistant retry setup."""
+    from homeassistant.exceptions import ConfigEntryNotReady
+
+    entry = MockConfigEntry(
+        domain=DOMAIN, data={CONF_SYMBOLS: ["BABA"]}, options=dict(DEFAULT_OPTIONS)
+    )
+    entry.add_to_hass(hass)
+
+    with (
+        patch(
+            "custom_components.yahoofinance.async_create_clientsession",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.yahoofinance.CrumbCoordinator.get_static_instance"
+        ) as mock_get_instance,
+    ):
+        mock_get_instance.return_value.try_get_crumb_cookies = AsyncMock(
+            return_value=None
+        )
+        with pytest.raises(ConfigEntryNotReady):
+            await async_setup_entry(hass, entry)
+
+
+async def test_refresh_symbols_service(
+    hass: HomeAssistant, enable_custom_integrations: None
+) -> None:
+    """refresh_symbols refreshes coordinators from all loaded config entries."""
+    await async_setup(hass, {})
+
+    coordinator = MagicMock()
+    coordinator.async_refresh = AsyncMock()
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_SYMBOLS: [TEST_SYMBOL]},
+        options=dict(DEFAULT_OPTIONS),
+    )
+    entry.runtime_data = YahooFinanceRuntimeData(
+        {DEFAULT_SCAN_INTERVAL: coordinator}, {}
+    )
+    entry.add_to_hass(hass)
+
+    await hass.services.async_call(DOMAIN, SERVICE_REFRESH, {}, blocking=True)
+    assert coordinator.async_refresh.await_count == 1

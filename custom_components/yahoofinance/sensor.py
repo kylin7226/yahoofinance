@@ -6,21 +6,24 @@ https://github.com/iprak/yahoofinance
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
+from typing import Any
 
+from homeassistant.components.sensor import DOMAIN as SENSOR_DOMAIN
 from homeassistant.components.sensor import (
-    DOMAIN as SENSOR_DOMAIN,
     SensorEntity,
+    SensorEntityDescription,
     SensorStateClass,
 )
 from homeassistant.const import ATTR_ATTRIBUTION
 from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers.entity import async_generate_entity_id
 from homeassistant.helpers.entity_platform import AddEntitiesCallback
-from homeassistant.helpers.typing import ConfigType, DiscoveryInfoType, StateType
+from homeassistant.helpers.typing import StateType
 from homeassistant.helpers.update_coordinator import CoordinatorEntity
 from homeassistant.util import dt as dt_util
 
 from . import convert_to_float
+from .api import suggested_display_name
 from .const import (
     ATTR_CURRENCY_SYMBOL,
     ATTR_MARKET_STATE,
@@ -48,48 +51,45 @@ from .const import (
     DEFAULT_CURRENCY,
     DEFAULT_NUMERIC_DATA_GROUP,
     DOMAIN,
-    HASS_DATA_CONFIG,
-    HASS_DATA_COORDINATORS,
     LOGGER,
     NUMERIC_DATA_GROUPS,
     PERCENTAGE_DATA_KEYS_NEEDING_MULTIPLICATION,
     TIME_PRICE_DATA_DICT,
 )
-from .coordinator import YahooSymbolUpdateCoordinator
+from .coordinator import (
+    YahooFinanceConfigEntry,
+    YahooFinanceRuntimeData,
+    YahooSymbolUpdateCoordinator,
+)
 from .dataclasses import SymbolDefinition
 
 ENTITY_ID_FORMAT = SENSOR_DOMAIN + "." + DOMAIN + "_{}"
+PARALLEL_UPDATES = 0
 
 
-async def async_setup_platform(
+async def async_setup_entry(
     hass: HomeAssistant,
-    config: ConfigType,
+    entry: YahooFinanceConfigEntry,
     async_add_entities: AddEntitiesCallback,
-    discovery_info: DiscoveryInfoType | None = None,
-):
-    """Set up the Yahoo Finance sensor platform."""
-
-    coordinators: dict[timedelta, YahooSymbolUpdateCoordinator] = hass.data[DOMAIN][
-        HASS_DATA_COORDINATORS
-    ]
-    domain_config = hass.data[DOMAIN][HASS_DATA_CONFIG]
-    symbol_definitions: list[SymbolDefinition] = domain_config[CONF_SYMBOLS]
-
-    # We don't know the currency of a symbol so can't added conversion symbols upfront
-
+) -> None:
+    """Set up Yahoo Finance sensors from a UI/YAML-imported config entry."""
+    runtime = entry.runtime_data
     sensors = [
         YahooFinanceSensor(
-            hass, coordinators[symbol.scan_interval], symbol, domain_config
+            hass,
+            runtime.coordinators[symbol.scan_interval],
+            symbol,
+            runtime.config,
         )
-        for symbol in symbol_definitions
+        for symbol in runtime.config[CONF_SYMBOLS]
     ]
-
-    # We have already invoked async_refresh on coordinator, so don't update_before_add
     async_add_entities(sensors, update_before_add=False)
-    LOGGER.info("Entities added for %s", [item.symbol for item in symbol_definitions])
+    LOGGER.info("Entities added for %s", [symbol.symbol for symbol in runtime.config[CONF_SYMBOLS]])
 
 
-class YahooFinanceSensor(CoordinatorEntity, SensorEntity):
+class YahooFinanceSensor(
+    CoordinatorEntity[YahooSymbolUpdateCoordinator], SensorEntity
+):
     """Represents a Yahoo finance entity."""
 
     # pylint: disable=too-many-instance-attributes
@@ -106,6 +106,7 @@ class YahooFinanceSensor(CoordinatorEntity, SensorEntity):
 
     _attr_state_class = SensorStateClass.MEASUREMENT
     _attr_device_class = None
+    entity_description: SensorEntityDescription
 
     def __init__(
         self,
@@ -117,11 +118,11 @@ class YahooFinanceSensor(CoordinatorEntity, SensorEntity):
         """Initialize the YahooFinance entity."""
         super().__init__(coordinator)
 
-        # Entity.hass is only populated after async_add_entities, use local reference to hass
-        self._hass = hass
-
         symbol = symbol_definition.symbol
         self._symbol = symbol
+        self._display_name = symbol_definition.name
+        self._language = getattr(getattr(hass, "config", None), "language", "en")
+        self.entity_description = SensorEntityDescription(key=symbol)
         self._show_trending_icon = domain_config[CONF_SHOW_TRENDING_ICON]
         self._show_currency_symbol_as_unit = domain_config[
             CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT
@@ -186,9 +187,7 @@ class YahooFinanceSensor(CoordinatorEntity, SensorEntity):
         if date_timestamp is None or date_timestamp == 0:
             return date_timestamp
 
-        converted_date = datetime.fromtimestamp(
-            date_timestamp, tz=dt_util.DEFAULT_TIME_ZONE
-        )
+        converted_date = dt_util.utc_from_timestamp(date_timestamp)
         if return_format == "date":
             converted_date = converted_date.date()
 
@@ -202,6 +201,13 @@ class YahooFinanceSensor(CoordinatorEntity, SensorEntity):
     @property
     def name(self) -> str:
         """Return the name of the sensor."""
+        if self._display_name:
+            return self._display_name
+
+        built_in_name = suggested_display_name(self._symbol, self._language)
+        if built_in_name:
+            return built_in_name
+
         if self._short_name is not None:
             # In UK regions, shortName was reported to be the same as symbol.
             # Falling to longName if that is available in that case.
@@ -265,19 +271,22 @@ class YahooFinanceSensor(CoordinatorEntity, SensorEntity):
 
         return round(value, self._decimal_places)
 
-    def _find_symbol_data(self, symbol: str) -> any | None:
+    def _find_symbol_data(self, symbol: str) -> Any | None:
         """Find data for the specified symbol in all coordinators."""
-        coordinators: dict[timedelta, YahooSymbolUpdateCoordinator] = self._hass.data[
-            DOMAIN
-        ][HASS_DATA_COORDINATORS]
+        coordinators: dict[timedelta | str, YahooSymbolUpdateCoordinator] = {}
 
-        if coordinators:
-            for coordinator in coordinators.values():
-                data = coordinator.data
-                if data is not None:
-                    symbol_data = data.get(symbol)
-                    if symbol_data is not None:
-                        return symbol_data
+        # Modern path: coordinators belong to the config entry.
+        config_entry = getattr(self.coordinator, "config_entry", None)
+        runtime = getattr(config_entry, "runtime_data", None)
+        if isinstance(runtime, YahooFinanceRuntimeData):
+            coordinators = runtime.coordinators
+
+        for coordinator in coordinators.values():
+            data = coordinator.data
+            if data is not None:
+                symbol_data = data.get(symbol)
+                if symbol_data is not None:
+                    return symbol_data
 
         return None
 

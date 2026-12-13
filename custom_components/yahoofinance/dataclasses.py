@@ -3,7 +3,7 @@
 from dataclasses import dataclass
 from datetime import timedelta
 
-from homeassistant.const import CONF_SCAN_INTERVAL
+from homeassistant.const import CONF_NAME, CONF_SCAN_INTERVAL
 
 from .const import CONF_NO_UNIT, CONF_TARGET_CURRENCY
 
@@ -15,6 +15,7 @@ class SymbolDefinition:
     target_currency: str | None = None
     scan_interval: str | timedelta | None = None
     no_unit: bool = False
+    name: str | None = None
 
     def __init__(self, symbol: str, **kwargs: any) -> None:
         """Create a new symbol definition.
@@ -31,11 +32,14 @@ class SymbolDefinition:
             self.scan_interval = kwargs[CONF_SCAN_INTERVAL]
         if CONF_NO_UNIT in kwargs:
             self.no_unit = kwargs[CONF_NO_UNIT]
+        if CONF_NAME in kwargs:
+            self.name = kwargs[CONF_NAME]
 
     def __repr__(self) -> str:
         """Return the representation."""
         return (
-            f"{self.symbol},{self.target_currency},{self.scan_interval},{self.no_unit}"
+            f"{self.symbol},{self.target_currency},{self.scan_interval},"
+            f"{self.no_unit},{self.name}"
         )
 
     def __eq__(self, other: any) -> bool:
@@ -46,12 +50,19 @@ class SymbolDefinition:
             and self.target_currency == other.target_currency
             and self.scan_interval == other.scan_interval
             and self.no_unit == other.no_unit
+            and self.name == other.name
         )
 
     def __hash__(self) -> int:
         """Make hashable."""
         return hash(
-            (self.symbol, self.target_currency, self.scan_interval, self.no_unit)
+            (
+                self.symbol,
+                self.target_currency,
+                self.scan_interval,
+                self.no_unit,
+                self.name,
+            )
         )
 
 

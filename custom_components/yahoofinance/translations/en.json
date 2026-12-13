@@ -1,0 +1,84 @@
+{
+  "title": "Yahoo Finance",
+  "config": {
+    "step": {
+      "user": {
+        "title": "Add Yahoo Finance",
+        "description": "Enter one or more Yahoo Finance symbols, for example 600519.SS, 9988.HK or BABA.",
+        "data": {
+          "symbols": "Symbols",
+          "display_names": "Display names (optional)",
+          "target_currency": "Target currency (optional)",
+          "scan_interval": "Update interval"
+        },
+        "data_description": {
+          "symbols": "One symbol per line, or separated by commas. Examples: A-share 600519.SS, Hong Kong 9988.HK, US BABA, index ^GSPC, FX USDINR=X.",
+          "display_names": "One friendly name per line, in the same order as the symbols above. Leave empty to use built-in Chinese names (when the UI language is Chinese) or the Yahoo Finance name.",
+          "target_currency": "Convert prices into this currency, for example CNY or USD. Leave empty to keep the reported currency.",
+          "scan_interval": "How often Yahoo Finance is polled. Manual disables polling; use the refresh_symbols action instead."
+        }
+      },
+      "reconfigure": {
+        "title": "Reconfigure Yahoo Finance",
+        "description": "Change the symbols tracked by this integration.",
+        "data": {
+          "symbols": "Symbols",
+          "display_names": "Display names (optional)",
+          "target_currency": "Target currency (optional)",
+          "scan_interval": "Update interval"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Yahoo Finance could not be reached. Try again later.",
+      "invalid_symbol": "Yahoo Finance did not return data for: {symbols}",
+      "empty_symbols": "Enter at least one symbol."
+    },
+    "abort": {
+      "already_configured": "Yahoo Finance is already configured. Use Configure or Reconfigure to change it."
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "Yahoo Finance options",
+        "description": "Adjust polling and which quote attributes are exposed as sensor attributes.",
+        "data": {
+          "scan_interval": "Update interval",
+          "target_currency": "Target currency (optional)",
+          "decimal_places": "Decimal places (-1 disables rounding)",
+          "show_trending_icon": "Show trending icon",
+          "show_currency_symbol_as_unit": "Use currency symbol as unit",
+          "show_off_market_values": "Use pre/post market price as sensor state",
+          "include_fifty_day_values": "Include 50-day values",
+          "include_post_values": "Include post-market values",
+          "include_pre_values": "Include pre-market values",
+          "include_two_hundred_day_values": "Include 200-day values",
+          "include_fifty_two_week_values": "Include 52-week values",
+          "include_dividend_values": "Include dividend values"
+        }
+      }
+    }
+  },
+  "selector": {
+    "scan_interval": {
+      "options": {
+        "manual": "Manual (no polling)",
+        "00:00:30": "30 seconds",
+        "00:01:00": "1 minute",
+        "00:05:00": "5 minutes",
+        "00:15:00": "15 minutes",
+        "01:00:00": "1 hour",
+        "06:00:00": "6 hours",
+        "12:00:00": "12 hours",
+        "24:00:00": "24 hours"
+      }
+    }
+  },
+  "services": {
+    "refresh_symbols": {
+      "name": "Refresh symbols",
+      "description": "Refresh data for all tracked symbols."
+    }
+  }
+}

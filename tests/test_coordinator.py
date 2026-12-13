@@ -1,12 +1,14 @@
 """Tests for Yahoo Finance component."""
 
 import asyncio
-from http import HTTPStatus
 import random
-from unittest.mock import AsyncMock, Mock, patch
+from http import HTTPStatus
+from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import aiohttp
 import pytest
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.yahoofinance import (
     DEFAULT_SCAN_INTERVAL,
@@ -19,11 +21,9 @@ from custom_components.yahoofinance.const import (
     MANUAL_SCAN_INTERVAL,
 )
 from custom_components.yahoofinance.coordinator import CrumbCoordinator
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
-from . import TEST_CRUMB, TEST_SYMBOL  # noqa: TID251
-from .conftest import create_mock_coordinator  # noqa: TID251
+from . import TEST_CRUMB, TEST_SYMBOL
+from .conftest import create_mock_coordinator
 
 TEST_SYMBOL2 = "RBOT.L"
 SECOND_TEST_SYMBOL = "^SSMI"
@@ -89,7 +89,7 @@ async def test_json_download_failure(
         mocked_crumb_coordinator,
         SESSION,
     )
-    mock_coordinator.websession.get = AsyncMock(side_effect=raised_exception)
+    mock_coordinator.websession.get = MagicMock(side_effect=raised_exception)
 
     existing_data = {TEST_SYMBOL: {DATA_REGULAR_MARKET_PRICE: random.random()}}
     mock_coordinator.data = existing_data
@@ -267,11 +267,14 @@ async def test_logging_when_process_json_result_reports_error(
         SESSION,
     )
 
-    mock_response = Mock()
+    mock_response = MagicMock()
     mock_response.status = HTTPStatus.NO_CONTENT
     mock_response.json = AsyncMock(return_value=mock_json)
+    mock_response.__aenter__ = AsyncMock(return_value=mock_response)
+    mock_response.__aexit__ = AsyncMock(return_value=False)
 
-    mock_coordinator.websession.get = AsyncMock(return_value=mock_response)
+    # aiohttp's session.get() returns an async context manager synchronously.
+    mock_coordinator.websession.get = MagicMock(return_value=mock_response)
     mock_coordinator.process_json_result = Mock(return_value=(True, None))
 
     with patch.object(coordinator, "LOGGER") as mock_logger:

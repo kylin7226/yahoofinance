@@ -6,14 +6,15 @@ https://github.com/iprak/yahoofinance
 from __future__ import annotations
 
 import asyncio
+import re
+from dataclasses import dataclass, field
 from datetime import timedelta
 from http import HTTPStatus
 from http.cookies import SimpleCookie
-import re
 from typing import Any, Final
 
 import aiohttp
-
+from homeassistant.config_entries import ConfigEntry
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers import event
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
@@ -45,6 +46,19 @@ DELAY_ASYNC_REQUEST_REFRESH: Final = 5
 RETRY_INTERVALS = (10, 20, 30, 60)
 
 
+@dataclass
+class YahooFinanceRuntimeData:
+    """Runtime data shared by the config entry and the sensor platform."""
+
+    coordinators: dict[timedelta | str, YahooSymbolUpdateCoordinator] = field(
+        default_factory=dict
+    )
+    config: dict[str, Any] = field(default_factory=dict)
+
+
+type YahooFinanceConfigEntry = ConfigEntry[YahooFinanceRuntimeData]
+
+
 class CrumbCoordinator:
     """Class to gather crumb/cookie details."""
 
@@ -73,10 +87,14 @@ class CrumbCoordinator:
     def get_static_instance(
         hass: HomeAssistant, websession: aiohttp.ClientSession
     ) -> CrumbCoordinator:
-        """Get the singleton static CrumbCoordinator instance."""
-        if CrumbCoordinator._instance is None:
-            CrumbCoordinator._instance = CrumbCoordinator(hass, websession)
-        return CrumbCoordinator._instance
+        """Get the singleton CrumbCoordinator, refreshing its session if needed."""
+        instance = CrumbCoordinator._instance
+        if instance is None:
+            instance = CrumbCoordinator._instance = CrumbCoordinator(hass, websession)
+        elif instance._websession is not websession:
+            # A reloaded config entry owns a fresh aiohttp session.
+            instance._websession = websession
+        return instance
 
     def reset(self) -> None:
         """Reset crumb and cookies."""
@@ -143,7 +161,7 @@ class CrumbCoordinator:
                     self.cookies = response.cookies
 
                 # https://guce.yahoo.com/consent?brandType=nonEu&gcrumb=eZ_Jbm0&done=https%3A%2F%2Ffinance.yahoo.com%2F
-                if response.url.host.lower() == CONSENT_HOST:
+                if (response.url.host or "").lower() == CONSENT_HOST:
                     LOGGER.info("Consent page %s detected", response.url)
 
                     return ConsentData(
@@ -172,34 +190,34 @@ class CrumbCoordinator:
 
         try:
             async with asyncio.timeout(REQUEST_TIMEOUT):
-                response = await self._websession.post(
+                async with self._websession.post(
                     consent_data.consent_post_url,
                     data=form_data,
                     headers=INITIAL_REQUEST_HEADERS,
-                )
+                ) as response:
+                    # Sample responses
+                    # 302 https://guce.yahoo.com/copyConsent?sessionId=3_cc-session_0d6c4281-76f7-44ce-8783-6db9d4f39c40&lang=nb-NO
+                    # 302 https://finance.yahoo.com/?guccounter=1
+                    # 200
 
-                # Sample responses
-                # 302 https://guce.yahoo.com/copyConsent?sessionId=3_cc-session_0d6c4281-76f7-44ce-8783-6db9d4f39c40&lang=nb-NO
-                # 302 https://finance.yahoo.com/?guccounter=1
-                # 200
+                    if response.status != HTTPStatus.OK:
+                        LOGGER.error(
+                            "Failed to post consent %d, reason=%s",
+                            response.status,
+                            response.reason,
+                        )
+                        return False
 
-                if response.status != HTTPStatus.OK:
-                    LOGGER.error(
-                        "Failed to post consent %d, reason=%s",
-                        response.status,
-                        response.reason,
+                    if response.cookies:
+                        self.cookies = response.cookies
+
+                    consent_data.successful_consent_url = response.url
+
+                    LOGGER.debug(
+                        "After consent processing, have cookies=%s",
+                        bool(self.cookies),
                     )
-                    return False
-
-                if response.cookies:
-                    self.cookies = response.cookies
-
-                consent_data.successful_consent_url = response.url
-
-                LOGGER.debug(
-                    "After consent processing, have cookies=%s", bool(self.cookies)
-                )
-                return True
+                    return True
 
         except TimeoutError as ex:
             LOGGER.error("Timed out processing consent. %s", ex)
@@ -376,9 +394,10 @@ class YahooSymbolUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         self,
         symbols: list[str],
         hass: HomeAssistant,
-        update_interval: timedelta,
+        update_interval: timedelta | str | None,
         cc: CrumbCoordinator,
         webSession: aiohttp.ClientSession,
+        config_entry: ConfigEntry | None = None,
     ) -> None:
         """Initialize."""
         self._symbols = symbols
@@ -394,6 +413,7 @@ class YahooSymbolUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         super().__init__(
             hass,
             LOGGER,
+            config_entry=config_entry,
             name="YahooSymbolUpdateCoordinator",
             update_interval=update_interval,
         )
@@ -480,55 +500,57 @@ class YahooSymbolUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         headers = {**XHR_REQUEST_HEADERS, "user-agent": user_agent}
         LOGGER.debug("Requesting data from '%s' with agent %s", url, user_agent)
 
+        status = 0
         async with asyncio.timeout(REQUEST_TIMEOUT):
-            response = await self.websession.get(
+            async with self.websession.get(
                 url, headers=headers, cookies=self._cc.cookies
-            )
+            ) as response:
+                status = response.status
 
-            # Try next user-agent for 429
-            if response.status == 429:
-                return [None, 429]
+                # Try next user-agent for 429
+                if status == 429:
+                    return [None, status]
 
-            result_json = await response.json()
+                result_json = await response.json()
 
-            if response.status == HTTPStatus.OK:
-                return [result_json, response.status]
+                if status == HTTPStatus.OK:
+                    return [result_json, status]
 
-            # Sample errors:
-            #   {'finance':{'result': None, 'error': {'code': 'Unauthorized', 'description': 'Invalid Crumb'}}}
-            #   {'finance':{'result': None, 'error': {'code': 'Unauthorized', 'description': 'Invalid Cookie'}}}
-            finance_error_code_tuple = (
-                YahooSymbolUpdateCoordinator.get_finance_error_code(result_json)
-            )
-
-            if finance_error_code_tuple:
-                (
-                    finance_error_code,
-                    finance_error_description,
-                ) = finance_error_code_tuple
-
-                LOGGER.info(
-                    "Received status %d (%s %s) for %s",
-                    response.status,
-                    finance_error_code,
-                    finance_error_description,
-                    url,
+                # Sample errors:
+                #   {'finance':{'result': None, 'error': {'code': 'Unauthorized', 'description': 'Invalid Crumb'}}}
+                #   {'finance':{'result': None, 'error': {'code': 'Unauthorized', 'description': 'Invalid Cookie'}}}
+                finance_error_code_tuple = (
+                    YahooSymbolUpdateCoordinator.get_finance_error_code(result_json)
                 )
 
-                # Reset crumb so that it gets recalculated
-                if finance_error_code == "Unauthorized":
-                    LOGGER.info("Resetting crumbs")
-                    self._cc.reset()
+                if finance_error_code_tuple:
+                    (
+                        finance_error_code,
+                        finance_error_description,
+                    ) = finance_error_code_tuple
 
-            else:
-                LOGGER.info(
-                    "Received status %d for %s, result=%s",
-                    response.status,
-                    url,
-                    result_json,
-                )
+                    LOGGER.info(
+                        "Received status %d (%s %s) for %s",
+                        status,
+                        finance_error_code,
+                        finance_error_description,
+                        url,
+                    )
 
-        return [None, response.status]
+                    # Reset crumb so that it gets recalculated
+                    if finance_error_code == "Unauthorized":
+                        LOGGER.info("Resetting crumbs")
+                        self._cc.reset()
+
+                else:
+                    LOGGER.info(
+                        "Received status %d for %s, result=%s",
+                        status,
+                        url,
+                        result_json,
+                    )
+
+        return [None, status]
 
     async def build_request_url(self) -> str:
         """Build the request url."""
@@ -581,10 +603,9 @@ class YahooSymbolUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
 
         quoteResponse = json["quoteResponse"]  # pylint: disable=invalid-name
 
-        if "error" in quoteResponse:
-            if quoteResponse["error"] is not None:
-                self.failed_count += 1
-                raise UpdateFailed(quoteResponse["error"], retry_after=retry_after)
+        if quoteResponse.get("error") is not None:
+            self.failed_count += 1
+            raise UpdateFailed(quoteResponse["error"], retry_after=retry_after)
 
         if "result" not in quoteResponse:
             self.failed_count += 1
@@ -607,7 +628,7 @@ class YahooSymbolUpdateCoordinator(DataUpdateCoordinator[dict[str, Any]]):
         else:
             LOGGER.debug("Data = %s", result)
 
-        self.hass.bus.fire(EVENT_DATA_UPDATED, {"symbols": ",".join(self._symbols)})
+        self.hass.bus.async_fire(EVENT_DATA_UPDATED, {"symbols": ",".join(self._symbols)})
         return data
 
     def process_json_result(self, result) -> tuple[bool, dict[str, Any]]:

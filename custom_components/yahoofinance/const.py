@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-from datetime import timedelta
 import logging
+import re
+from datetime import timedelta
 from typing import Final
+
+from homeassistant.const import CONF_SCAN_INTERVAL, Platform
 
 # Additional attributes exposed by the sensor
 ATTR_CURRENCY_SYMBOL: Final = "currencySymbol"
@@ -198,15 +201,66 @@ XHR_REQUEST_HEADERS: Final = {
 }
 """ Headers for all XHR requests. """
 
+CONF_SYMBOL: Final = "symbol"
 CONF_SYMBOLS: Final = "symbols"
+CONF_DISPLAY_NAMES: Final = "display_names"
 DEFAULT_CURRENCY: Final = "USD"
 DEFAULT_CURRENCY_SYMBOL: Final = "$"
 DOMAIN: Final = "yahoofinance"
 SERVICE_REFRESH: Final = "refresh_symbols"
+PLATFORMS: Final = [Platform.SENSOR]
 
 DEFAULT_SCAN_INTERVAL: Final = timedelta(hours=6)
 MANUAL_SCAN_INTERVAL: Final = "manual"
 MINIMUM_SCAN_INTERVAL: Final = timedelta(seconds=30)
+
+# Values offered by the UI config/options flow. Stored as strings in the config
+# entry so that entries remain JSON serialisable.
+SCAN_INTERVAL_OPTIONS: Final = {
+    MANUAL_SCAN_INTERVAL: MANUAL_SCAN_INTERVAL,
+    "00:00:30": timedelta(seconds=30),
+    "00:01:00": timedelta(minutes=1),
+    "00:05:00": timedelta(minutes=5),
+    "00:15:00": timedelta(minutes=15),
+    "01:00:00": timedelta(hours=1),
+    "06:00:00": timedelta(hours=6),
+    "12:00:00": timedelta(hours=12),
+    "24:00:00": timedelta(hours=24),
+}
+DEFAULT_SCAN_INTERVAL_OPTION: Final = "06:00:00"
+
+# User-adjustable settings exposed by the options page.
+DEFAULT_OPTIONS: Final = {
+    CONF_SCAN_INTERVAL: DEFAULT_SCAN_INTERVAL_OPTION,
+    CONF_SHOW_TRENDING_ICON: DEFAULT_CONF_SHOW_TRENDING_ICON,
+    CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT: DEFAULT_CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT,
+    CONF_SHOW_OFF_MARKET_VALUES: DEFAULT_CONF_SHOW_OFF_MARKET_VALUES,
+    CONF_DECIMAL_PLACES: DEFAULT_CONF_DECIMAL_PLACES,
+    CONF_INCLUDE_FIFTY_DAY_VALUES: DEFAULT_CONF_INCLUDE_FIFTY_DAY_VALUES,
+    CONF_INCLUDE_POST_VALUES: DEFAULT_CONF_INCLUDE_POST_VALUES,
+    CONF_INCLUDE_PRE_VALUES: DEFAULT_CONF_INCLUDE_PRE_VALUES,
+    CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES: DEFAULT_CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
+    CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES: DEFAULT_CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
+    CONF_INCLUDE_DIVIDEND_VALUES: DEFAULT_CONF_INCLUDE_DIVIDEND_VALUES,
+}
+
+# Yahoo symbols: letters/digits plus ^ . = - _ (for example 600519.SS, 9988.HK,
+# BABA, ^GSPC, USDINR=X, 0P00008F5Y.L).
+SYMBOL_PATTERN: Final = re.compile(r"^[A-Z0-9^][A-Z0-9.^=_-]{0,39}$")
+
+# Built-in friendly names used when the UI language is Chinese and the user has
+# not supplied a custom display name.
+SYMBOL_DISPLAY_NAMES: Final = {
+    "600519.SS": {"en": "Kweichow Moutai", "zh": "贵州茅台"},
+    "000001.SS": {"en": "Shanghai Composite", "zh": "上证指数"},
+    "9988.HK": {"en": "Alibaba Group (HK)", "zh": "阿里巴巴-W（港股）"},
+    "BABA": {"en": "Alibaba Group (US)", "zh": "阿里巴巴（美股）"},
+    "AAPL": {"en": "Apple", "zh": "苹果"},
+    "MSFT": {"en": "Microsoft", "zh": "微软"},
+    "TSLA": {"en": "Tesla", "zh": "特斯拉"},
+    "^GSPC": {"en": "S&P 500", "zh": "标普500指数"},
+    "^DJI": {"en": "Dow Jones", "zh": "道琼斯指数"},
+}
 
 CRUMB_RETRY_DELAY: Final = 15
 """Default duration for crumb re-try request."""

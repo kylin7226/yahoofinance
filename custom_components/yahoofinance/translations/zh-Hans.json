@@ -1,0 +1,84 @@
+{
+  "title": "雅虎财经",
+  "config": {
+    "step": {
+      "user": {
+        "title": "添加雅虎财经",
+        "description": "输入一个或多个 Yahoo Finance 股票代码，例如 600519.SS、9988.HK 或 BABA。",
+        "data": {
+          "symbols": "股票代码",
+          "display_names": "实体显示名称（可选）",
+          "target_currency": "目标币种（可选）",
+          "scan_interval": "更新间隔"
+        },
+        "data_description": {
+          "symbols": "每行一个代码，或用逗号分隔。示例：A 股 600519.SS、港股 9988.HK、美股 BABA、指数 ^GSPC、外汇 USDINR=X。",
+          "display_names": "每行一个中文名称，与上方股票代码顺序一一对应，例如“贵州茅台”。留空则对常见标的自动使用内置中文名，其余使用行情名称。",
+          "target_currency": "将价格换算为该币种，例如 CNY 或 USD。留空则使用报价原始币种。",
+          "scan_interval": "轮询 Yahoo Finance 的频率。选择“手动”将停止自动轮询，可改用 refresh_symbols 动作刷新。"
+        }
+      },
+      "reconfigure": {
+        "title": "重新配置雅虎财经",
+        "description": "修改此集成跟踪的股票代码。",
+        "data": {
+          "symbols": "股票代码",
+          "display_names": "实体显示名称（可选）",
+          "target_currency": "目标币种（可选）",
+          "scan_interval": "更新间隔"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "无法连接 Yahoo Finance，请稍后重试。",
+      "invalid_symbol": "Yahoo Finance 未返回以下代码的数据：{symbols}",
+      "empty_symbols": "请至少输入一个股票代码。"
+    },
+    "abort": {
+      "already_configured": "雅虎财经已配置。请使用“配置”或“重新配置”进行修改。"
+    }
+  },
+  "options": {
+    "step": {
+      "init": {
+        "title": "雅虎财经选项",
+        "description": "调整更新间隔、币种换算、小数位，以及哪些行情字段作为传感器属性暴露。",
+        "data": {
+          "scan_interval": "更新间隔",
+          "target_currency": "目标币种（可选）",
+          "decimal_places": "小数位数（-1 表示不四舍五入）",
+          "show_trending_icon": "显示涨跌趋势图标",
+          "show_currency_symbol_as_unit": "用货币符号作为单位",
+          "show_off_market_values": "用盘前/盘后价格作为传感器状态",
+          "include_fifty_day_values": "包含 50 日均线数据",
+          "include_post_values": "包含盘后数据",
+          "include_pre_values": "包含盘前数据",
+          "include_two_hundred_day_values": "包含 200 日均线数据",
+          "include_fifty_two_week_values": "包含 52 周数据",
+          "include_dividend_values": "包含分红数据"
+        }
+      }
+    }
+  },
+  "selector": {
+    "scan_interval": {
+      "options": {
+        "manual": "手动（不轮询）",
+        "00:00:30": "30 秒",
+        "00:01:00": "1 分钟",
+        "00:05:00": "5 分钟",
+        "00:15:00": "15 分钟",
+        "01:00:00": "1 小时",
+        "06:00:00": "6 小时",
+        "12:00:00": "12 小时",
+        "24:00:00": "24 小时"
+      }
+    }
+  },
+  "services": {
+    "refresh_symbols": {
+      "name": "刷新股票行情",
+      "description": "刷新所有已配置股票代码的数据。"
+    }
+  }
+}

@@ -4,6 +4,9 @@ import copy
 from unittest.mock import AsyncMock, MagicMock, Mock, patch
 
 import pytest
+from homeassistant.const import CONF_SCAN_INTERVAL
+from homeassistant.core import HomeAssistant
+from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from custom_components.yahoofinance import (
     DEFAULT_SCAN_INTERVAL,
@@ -44,18 +47,13 @@ from custom_components.yahoofinance.const import (
     DEFAULT_CURRENCY,
     DEFAULT_CURRENCY_SYMBOL,
     DEFAULT_NUMERIC_DATA_GROUP,
-    DOMAIN,
-    HASS_DATA_CONFIG,
-    HASS_DATA_COORDINATORS,
     NUMERIC_DATA_GROUPS,
 )
+from custom_components.yahoofinance.coordinator import YahooFinanceRuntimeData
 from custom_components.yahoofinance.sensor import (
     YahooFinanceSensor,
-    async_setup_platform,
+    async_setup_entry,
 )
-from homeassistant.const import CONF_SCAN_INTERVAL
-from homeassistant.core import HomeAssistant
-from homeassistant.helpers.aiohttp_client import async_get_clientsession
 
 from . import TEST_SYMBOL
 
@@ -92,15 +90,26 @@ def build_mock_symbol_data(
     return YahooSymbolUpdateCoordinator.parse_symbol_data(source_data)
 
 
+def attach_runtime(coordinator) -> None:
+    """Attach config-entry runtime data so conversion symbols can be found."""
+    coordinator.config_entry = Mock(
+        runtime_data=YahooFinanceRuntimeData(
+            {DEFAULT_SCAN_INTERVAL: coordinator}, {}
+        )
+    )
+
+
 def build_mock_coordinator(
     hass: HomeAssistant, last_update_success, symbol, market_price
 ):
     """Build a mock data coordinator."""
-    return Mock(
+    coordinator = Mock(
         data={symbol: build_mock_symbol_data(symbol, market_price)},
         hass=hass,
         last_update_success=last_update_success,
     )
+    attach_runtime(coordinator)
+    return coordinator
 
 
 def build_mock_coordinator_for_conversion(
@@ -115,7 +124,7 @@ def build_mock_coordinator_for_conversion(
 
     # Mock target_symbol as done in sensor.py
     target_symbol = f"{currency}{target_currency}=X".upper()
-    return Mock(
+    coordinator = Mock(
         data={
             symbol: build_mock_symbol_data(symbol, market_price, currency),
             target_symbol: build_mock_symbol_data(
@@ -125,34 +134,32 @@ def build_mock_coordinator_for_conversion(
         hass=hass,
         last_update_success=True,
     )
+    attach_runtime(coordinator)
+    return coordinator
 
 
 def install_coordinator(hass: HomeAssistant, coordinator) -> None:
-    """Install the coordinator into HASS_DATA_COORDINATORS store."""
-    hass.data[DOMAIN] = {HASS_DATA_COORDINATORS: {DEFAULT_SCAN_INTERVAL: coordinator}}
+    """Attach the coordinator to the entry runtime data used by the sensor."""
+    attach_runtime(coordinator)
 
 
-async def test_setup_platform(hass: HomeAssistant) -> None:
-    """Test platform setup."""
-
+async def test_setup_entry(hass: HomeAssistant) -> None:
+    """Config-entry platform setup adds one sensor per symbol."""
     async_add_entities = MagicMock()
-    mock_coordinator = build_mock_coordinator(hass, True, TEST_SYMBOL, 12)
-    mock_coordinators = {DEFAULT_SCAN_INTERVAL: mock_coordinator}
+    coordinator = build_mock_coordinator(hass, True, TEST_SYMBOL, 12)
 
     config = copy.deepcopy(DEFAULT_OPTIONAL_CONFIG)
     config[CONF_SYMBOLS] = [
         SymbolDefinition(TEST_SYMBOL, scan_interval=DEFAULT_SCAN_INTERVAL)
     ]
+    runtime = YahooFinanceRuntimeData(
+        {DEFAULT_SCAN_INTERVAL: coordinator}, config
+    )
+    entry = Mock(runtime_data=runtime)
 
-    hass.data = {
-        DOMAIN: {
-            HASS_DATA_COORDINATORS: mock_coordinators,
-            HASS_DATA_CONFIG: config,
-        }
-    }
-
-    await async_setup_platform(hass, None, async_add_entities, None)
+    await async_setup_entry(hass, entry, async_add_entities)
     assert async_add_entities.called
+    assert len(async_add_entities.call_args.args[0]) == 1
 
 
 @pytest.mark.parametrize(
@@ -193,7 +200,7 @@ def test_sensor_creation(
     for value in NUMERIC_DATA_GROUPS[DEFAULT_NUMERIC_DATA_GROUP]:
         key = value[0]
         if (
-            (key != DATA_REGULAR_MARKET_PRICE)  # noqa: PLR1714
+            (key != DATA_REGULAR_MARKET_PRICE)
             and (key != DATA_DIVIDEND_DATE)
             and (key != DATA_REGULAR_MARKET_TIME)
             and (key != DATA_PRE_MARKET_TIME)
@@ -539,6 +546,40 @@ async def test_show_off_market(
         sensor.update_properties()
         if symbol in sensor.name:
           assert sensor.state == expected_market_price
+
+
+def test_sensor_display_names(hass: HomeAssistant) -> None:
+    """Custom and built-in friendly names localise the entity."""
+    coordinator = build_mock_coordinator(hass, True, "600519.SS", 12)
+    sensor = YahooFinanceSensor(
+        hass,
+        coordinator,
+        SymbolDefinition("600519.SS", name="贵州茅台"),
+        DEFAULT_OPTIONAL_CONFIG,
+    )
+    assert sensor.name == "贵州茅台"
+
+    previous_language = hass.config.language
+    try:
+        hass.config.language = "zh-Hans"
+        chinese_sensor = YahooFinanceSensor(
+            hass,
+            coordinator,
+            SymbolDefinition("600519.SS"),
+            DEFAULT_OPTIONAL_CONFIG,
+        )
+        assert chinese_sensor.name == "贵州茅台"
+
+        hass.config.language = "en"
+        us_sensor = YahooFinanceSensor(
+            hass,
+            build_mock_coordinator(hass, True, "BABA", 12),
+            SymbolDefinition("BABA"),
+            DEFAULT_OPTIONAL_CONFIG,
+        )
+        assert us_sensor.name == "Alibaba Group (US)"
+    finally:
+        hass.config.language = previous_language
 
 
 @pytest.mark.parametrize(

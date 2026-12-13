@@ -16,7 +16,38 @@ This can be installed through [HACS](https://hacs.xyz/) or by copying all the fi
 
 ## Configuration
 
-Define the symbols to be tracked and optional parameters in `configuration.yaml`.
+The integration is configured from the UI (Settings → Devices & services → Add
+Integration → Yahoo Finance). Enter one or more symbols, for example:
+
+```
+600519.SS
+9988.HK
+BABA
+```
+
+- `600519.SS` – A-share Kweichow Moutai (Shanghai, CNY)
+- `9988.HK` – Alibaba Group (Hong Kong, HKD)
+- `BABA` – Alibaba Group ADR (NYSE, USD)
+
+The symbol field accepts one symbol per line or comma-separated values. Symbols
+are verified against Yahoo Finance before the entry is created. After adding the
+integration, use **Configure** on the entry to change polling, currency
+conversion, decimal places and which quote attributes are exposed. **Reconfigure**
+changes the tracked symbols.
+
+The config flow, options page, error messages, interval choices, action
+descriptions and entity names are localised. Simplified Chinese is selected
+automatically when the Home Assistant UI language is Chinese (`zh-Hans`);
+otherwise English is used. Common symbols (for example `600519.SS`, `9988.HK`
+and `BABA`) have built-in Chinese display names. For any other symbol, fill the
+**Display names** field with one name per line in the same order as the symbols
+to set custom Chinese entity names.
+
+### YAML import (legacy)
+
+Existing `configuration.yaml` setups are imported into a config entry
+automatically. The YAML keys below are still accepted, but new installs should
+use the UI.
 
 ```yaml
 # Example configuration.yaml entry
@@ -268,6 +299,7 @@ yahoofinance:
 
 
 ## Breaking Changes
+- 1.6.0 - Configuration moved to a UI config flow with an options page. `configuration.yaml` is imported into a config entry on startup; UI configuration is now the recommended path. Minimum Home Assistant version is 2026.12.0.
 - 1.5.0 - All dividend values are controlled by the new setting `include_dividend_values`. The fifty_day, post, pre, two_hundred and dividend attributes are now `excluded` by default.
 - As of version [1.2.5](https://github.com/iprak/yahoofinance/releases/), `scan_interval` can be `manual` to suppress automatic update.
 

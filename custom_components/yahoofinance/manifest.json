@@ -1,12 +1,12 @@
 {
   "domain": "yahoofinance",
   "name": "Yahoo Finance",
-  "documentation": "https://github.com/iprak/yahoofinance",
+  "codeowners": ["@kylin7226"],
+  "config_flow": true,
+  "documentation": "https://github.com/kylin7226/yahoofinance",
+  "integration_type": "service",
+  "iot_class": "cloud_polling",
+  "issue_tracker": "https://github.com/kylin7226/yahoofinance/issues",
   "requirements": [],
-  "dependencies": [],
-  "codeowners": [
-    "@iprak"
-  ],
-  "issue_tracker": "https://github.com/iprak/yahoofinance/issues",
-  "version": "1.5.5"
+  "version": "1.6.0"
 }
