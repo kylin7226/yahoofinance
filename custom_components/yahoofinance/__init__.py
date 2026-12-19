@@ -3,17 +3,12 @@
 https://github.com/kylin7226/yahoofinance
 """
 
-from __future__ import annotations
-
 import contextlib
 from datetime import timedelta
 from typing import Any
 
 import homeassistant.helpers.config_validation as cv
-
-# voluptuous is kept only for the legacy YAML schema (configuration.yaml import).
-# New config/options flows use probatio (HA 2025.12+).
-import voluptuous as vol
+import probatio
 from homeassistant.config_entries import SOURCE_IMPORT
 from homeassistant.const import CONF_NAME, CONF_SCAN_INTERVAL, SERVICE_RELOAD
 from homeassistant.core import HomeAssistant, ServiceCall
@@ -28,6 +23,7 @@ from .const import (
     CONF_INCLUDE_DIVIDEND_VALUES,
     CONF_INCLUDE_FIFTY_DAY_VALUES,
     CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
+    CONF_INCLUDE_OVERNIGHT_VALUES,
     CONF_INCLUDE_POST_VALUES,
     CONF_INCLUDE_PRE_VALUES,
     CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
@@ -42,6 +38,7 @@ from .const import (
     DEFAULT_CONF_INCLUDE_DIVIDEND_VALUES,
     DEFAULT_CONF_INCLUDE_FIFTY_DAY_VALUES,
     DEFAULT_CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
+    DEFAULT_CONF_INCLUDE_OVERNIGHT_VALUES,
     DEFAULT_CONF_INCLUDE_POST_VALUES,
     DEFAULT_CONF_INCLUDE_PRE_VALUES,
     DEFAULT_CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
@@ -67,88 +64,97 @@ from .coordinator import (
 )
 from .dataclasses import SymbolDefinition
 
-BASIC_SYMBOL_SCHEMA = vol.All(cv.string, vol.Upper)
+BASIC_SYMBOL_SCHEMA = probatio.All(cv.string, probatio.Upper)
 
 
 def minimum_scan_interval(value: timedelta) -> timedelta:
     """Validate scan_interval is the minimum value."""
     if value < MINIMUM_SCAN_INTERVAL:
-        raise vol.Invalid(
+        raise probatio.Invalid(
             f"Scan interval should be at least {MINIMUM_SCAN_INTERVAL.total_seconds()} seconds"
         )
     return value
 
 
-MANUAL_SCAN_INTERVAL_SCHEMA = vol.All(vol.Lower, MANUAL_SCAN_INTERVAL)
-CUSTOM_SCAN_INTERVAL_SCHEMA = vol.All(cv.time_period, minimum_scan_interval)
-SCAN_INTERVAL_SCHEMA = vol.Any(MANUAL_SCAN_INTERVAL_SCHEMA, CUSTOM_SCAN_INTERVAL_SCHEMA)
+MANUAL_SCAN_INTERVAL_SCHEMA = probatio.All(probatio.Lower, MANUAL_SCAN_INTERVAL)
+CUSTOM_SCAN_INTERVAL_SCHEMA = probatio.All(cv.time_period, minimum_scan_interval)
+SCAN_INTERVAL_SCHEMA = probatio.Any(
+    MANUAL_SCAN_INTERVAL_SCHEMA, CUSTOM_SCAN_INTERVAL_SCHEMA
+)
 
-COMPLEX_SYMBOL_SCHEMA = vol.All(
+COMPLEX_SYMBOL_SCHEMA = probatio.All(
     dict,
-    vol.Schema(
+    probatio.Schema(
         {
-            vol.Required("symbol"): BASIC_SYMBOL_SCHEMA,
-            vol.Optional(CONF_NAME): cv.string,
-            vol.Optional(CONF_TARGET_CURRENCY): BASIC_SYMBOL_SCHEMA,
-            vol.Optional(CONF_SCAN_INTERVAL): SCAN_INTERVAL_SCHEMA,
-            vol.Optional(CONF_NO_UNIT, default=DEFAULT_CONF_NO_UNIT): cv.boolean,
+            probatio.Required("symbol"): BASIC_SYMBOL_SCHEMA,
+            probatio.Optional(CONF_NAME): cv.string,
+            probatio.Optional(CONF_TARGET_CURRENCY): BASIC_SYMBOL_SCHEMA,
+            probatio.Optional(CONF_SCAN_INTERVAL): SCAN_INTERVAL_SCHEMA,
+            probatio.Optional(CONF_NO_UNIT, default=DEFAULT_CONF_NO_UNIT): cv.boolean,
         }
     ),
 )
 
 # Legacy YAML schema; configuration.yaml is imported into a config entry.
-CONFIG_SCHEMA = vol.Schema(
+CONFIG_SCHEMA = probatio.Schema(
     {
-        DOMAIN: vol.Schema(
+        DOMAIN: probatio.Schema(
             {
-                vol.Required(CONF_SYMBOLS): vol.All(
-                    cv.ensure_list,
-                    [vol.Any(BASIC_SYMBOL_SCHEMA, COMPLEX_SYMBOL_SCHEMA)],
+                probatio.Required(CONF_SYMBOLS): probatio.All(
+                    probatio.EnsureList(),
+                    [probatio.Any(BASIC_SYMBOL_SCHEMA, COMPLEX_SYMBOL_SCHEMA)],
                 ),
-                vol.Optional(
+                probatio.Optional(
                     CONF_SCAN_INTERVAL, default=DEFAULT_SCAN_INTERVAL
                 ): SCAN_INTERVAL_SCHEMA,
-                vol.Optional(CONF_TARGET_CURRENCY): vol.All(cv.string, vol.Upper),
-                vol.Optional(
+                probatio.Optional(CONF_TARGET_CURRENCY): probatio.All(
+                    cv.string, probatio.Upper
+                ),
+                probatio.Optional(
                     CONF_SHOW_TRENDING_ICON, default=DEFAULT_CONF_SHOW_TRENDING_ICON
                 ): cv.boolean,
-                vol.Optional(
+                probatio.Optional(
                     CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT,
                     default=DEFAULT_CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT,
                 ): cv.boolean,
-                vol.Optional(
+                probatio.Optional(
                     CONF_DECIMAL_PLACES, default=DEFAULT_CONF_DECIMAL_PLACES
-                ): vol.Coerce(int),
-                vol.Optional(
+                ): probatio.Coerce(int),
+                probatio.Optional(
                     CONF_INCLUDE_FIFTY_DAY_VALUES,
                     default=DEFAULT_CONF_INCLUDE_FIFTY_DAY_VALUES,
                 ): cv.boolean,
-                vol.Optional(
+                probatio.Optional(
+                    CONF_INCLUDE_OVERNIGHT_VALUES,
+                    default=DEFAULT_CONF_INCLUDE_OVERNIGHT_VALUES,
+                ): cv.boolean,
+                probatio.Optional(
                     CONF_INCLUDE_POST_VALUES, default=DEFAULT_CONF_INCLUDE_POST_VALUES
                 ): cv.boolean,
-                vol.Optional(
+                probatio.Optional(
                     CONF_INCLUDE_PRE_VALUES, default=DEFAULT_CONF_INCLUDE_PRE_VALUES
                 ): cv.boolean,
-                vol.Optional(
+                probatio.Optional(
                     CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
                     default=DEFAULT_CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
                 ): cv.boolean,
-                vol.Optional(
+                probatio.Optional(
                     CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
                     default=DEFAULT_CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
                 ): cv.boolean,
-                vol.Optional(
+                probatio.Optional(
                     CONF_INCLUDE_DIVIDEND_VALUES,
                     default=DEFAULT_CONF_INCLUDE_DIVIDEND_VALUES,
                 ): cv.boolean,
-                vol.Optional(
+                probatio.Optional(
                     CONF_SHOW_OFF_MARKET_VALUES,
                     default=DEFAULT_CONF_SHOW_OFF_MARKET_VALUES,
                 ): cv.boolean,
             }
         )
     },
-    extra=vol.ALLOW_EXTRA,
+    # The complete HA configuration is passed down to `async_setup`, allow extra keys.
+    extra=probatio.ALLOW_EXTRA,
 )
 
 
@@ -334,6 +340,9 @@ async def async_setup_entry(
             crumb_coordinator,
             websession,
             config_entry=entry,
+            include_overnight_values=config.get(
+                CONF_INCLUDE_OVERNIGHT_VALUES, DEFAULT_CONF_INCLUDE_OVERNIGHT_VALUES
+            ),
         )
         await coordinator.async_config_entry_first_refresh()
         coordinators[interval] = coordinator

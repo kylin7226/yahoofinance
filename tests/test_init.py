@@ -18,6 +18,7 @@ from custom_components.yahoofinance import (
 from custom_components.yahoofinance.api import resolve_scan_interval
 from custom_components.yahoofinance.const import (
     CONF_DECIMAL_PLACES,
+    CONF_INCLUDE_OVERNIGHT_VALUES,
     CONF_SYMBOLS,
     DEFAULT_CONF_DECIMAL_PLACES,
     DEFAULT_OPTIONS,
@@ -252,3 +253,41 @@ async def test_refresh_symbols_service(
 
     await hass.services.async_call(DOMAIN, SERVICE_REFRESH, {}, blocking=True)
     assert coordinator.async_refresh.await_count == 1
+
+
+async def test_setup_entry_passes_overnight_option(
+    hass: HomeAssistant, enable_custom_integrations: None
+) -> None:
+    """The overnight option is forwarded to the coordinator."""
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_SYMBOLS: ["BABA"]},
+        options={**DEFAULT_OPTIONS, CONF_INCLUDE_OVERNIGHT_VALUES: True},
+    )
+    entry.add_to_hass(hass)
+
+    mock_coordinator = MagicMock()
+    mock_coordinator.async_config_entry_first_refresh = AsyncMock()
+
+    with (
+        patch(
+            "custom_components.yahoofinance.async_create_clientsession",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.yahoofinance.CrumbCoordinator.get_static_instance"
+        ) as mock_get_instance,
+        patch(
+            "custom_components.yahoofinance.YahooSymbolUpdateCoordinator",
+            return_value=mock_coordinator,
+        ) as mock_ctor,
+        patch.object(
+            hass.config_entries, "async_forward_entry_setups", new=AsyncMock()
+        ),
+    ):
+        mock_get_instance.return_value.try_get_crumb_cookies = AsyncMock(
+            return_value="crumb"
+        )
+        assert await async_setup_entry(hass, entry)
+
+    assert mock_ctor.call_args.kwargs["include_overnight_values"] is True

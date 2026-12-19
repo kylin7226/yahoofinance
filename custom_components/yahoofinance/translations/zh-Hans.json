@@ -51,6 +51,7 @@
           "show_currency_symbol_as_unit": "用货币符号作为单位",
           "show_off_market_values": "用盘前/盘后价格作为传感器状态",
           "include_fifty_day_values": "包含 50 日均线数据",
+          "include_overnight_values": "包含隔夜行情数据",
           "include_post_values": "包含盘后数据",
           "include_pre_values": "包含盘前数据",
           "include_two_hundred_day_values": "包含 200 日均线数据",

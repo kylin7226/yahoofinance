@@ -11,6 +11,7 @@ from pytest_homeassistant_custom_component.common import MockConfigEntry
 from custom_components.yahoofinance.config_flow import YahooFinanceConnectionError
 from custom_components.yahoofinance.const import (
     CONF_DECIMAL_PLACES,
+    CONF_INCLUDE_OVERNIGHT_VALUES,
     CONF_SCAN_INTERVAL,
     CONF_SHOW_TRENDING_ICON,
     CONF_SYMBOLS,
@@ -184,6 +185,7 @@ async def test_options_flow(
                 CONF_TARGET_CURRENCY: "HKD",
                 CONF_DECIMAL_PLACES: 3,
                 CONF_SHOW_TRENDING_ICON: True,
+                CONF_INCLUDE_OVERNIGHT_VALUES: True,
             },
         )
         await hass.async_block_till_done()
@@ -191,6 +193,7 @@ async def test_options_flow(
     assert result["type"] is FlowResultType.CREATE_ENTRY
     assert result["data"][CONF_DECIMAL_PLACES] == 3
     assert result["data"][CONF_SHOW_TRENDING_ICON] is True
+    assert result["data"][CONF_INCLUDE_OVERNIGHT_VALUES] is True
     assert result["data"][CONF_TARGET_CURRENCY] == "HKD"
 
 

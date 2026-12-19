@@ -51,6 +51,7 @@
           "show_currency_symbol_as_unit": "Use currency symbol as unit",
           "show_off_market_values": "Use pre/post market price as sensor state",
           "include_fifty_day_values": "Include 50-day values",
+          "include_overnight_values": "Include overnight-market values",
           "include_post_values": "Include post-market values",
           "include_pre_values": "Include pre-market values",
           "include_two_hundred_day_values": "Include 200-day values",

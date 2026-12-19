@@ -28,6 +28,7 @@ from .const import (
     CONF_INCLUDE_DIVIDEND_VALUES,
     CONF_INCLUDE_FIFTY_DAY_VALUES,
     CONF_INCLUDE_FIFTY_TWO_WEEK_VALUES,
+    CONF_INCLUDE_OVERNIGHT_VALUES,
     CONF_INCLUDE_POST_VALUES,
     CONF_INCLUDE_PRE_VALUES,
     CONF_INCLUDE_TWO_HUNDRED_DAY_VALUES,
@@ -110,6 +111,10 @@ OPTIONS_SCHEMA = probatio.Schema(
         probatio.Optional(
             CONF_INCLUDE_FIFTY_DAY_VALUES,
             default=DEFAULT_OPTIONS[CONF_INCLUDE_FIFTY_DAY_VALUES],
+        ): selector.BooleanSelector(),
+        probatio.Optional(
+            CONF_INCLUDE_OVERNIGHT_VALUES,
+            default=DEFAULT_OPTIONS[CONF_INCLUDE_OVERNIGHT_VALUES],
         ): selector.BooleanSelector(),
         probatio.Optional(
             CONF_INCLUDE_POST_VALUES,
