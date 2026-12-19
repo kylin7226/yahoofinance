@@ -7,6 +7,7 @@ import pytest
 from homeassistant.const import CONF_SCAN_INTERVAL
 from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
+from pytest_homeassistant_custom_component.common import MockConfigEntry
 
 from custom_components.yahoofinance import (
     DEFAULT_SCAN_INTERVAL,
@@ -27,6 +28,7 @@ from custom_components.yahoofinance.const import (
     CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT,
     CONF_SHOW_OFF_MARKET_VALUES,
     CONF_SHOW_TRENDING_ICON,
+    CONF_SYMBOL,
     CONF_SYMBOLS,
     DATA_CURRENCY_SYMBOL,
     DATA_DIVIDEND_DATE,
@@ -52,6 +54,7 @@ from custom_components.yahoofinance.const import (
     DEFAULT_CURRENCY,
     DEFAULT_CURRENCY_SYMBOL,
     DEFAULT_NUMERIC_DATA_GROUP,
+    DOMAIN,
     NUMERIC_DATA_GROUPS,
 )
 from custom_components.yahoofinance.coordinator import YahooFinanceRuntimeData
@@ -778,3 +781,62 @@ def test_convert_timestamp_to_datetime(
         YahooFinanceSensor.convert_timestamp_to_datetime(epoch_date, return_format)
         == expected_datetime
     )
+
+
+async def test_off_market_values_with_null_time_fields(
+    hass: HomeAssistant, enable_custom_integrations: None
+) -> None:
+    """Null optional time fields must not prevent the sensor from loading."""
+    symbol = "BABA"
+    entry = MockConfigEntry(
+        domain=DOMAIN,
+        data={CONF_SYMBOLS: [{CONF_SYMBOL: symbol, "name": "阿里巴巴（美股）"}]},
+        options={
+            **DEFAULT_OPTIONAL_CONFIG,
+            CONF_SHOW_OFF_MARKET_VALUES: True,
+            CONF_SHOW_CURRENCY_SYMBOL_AS_UNIT: True,
+        },
+    )
+    entry.add_to_hass(hass)
+
+    coordinator = MagicMock()
+    coordinator.data = {
+        symbol: YahooSymbolUpdateCoordinator.parse_symbol_data(
+            {
+                DATA_CURRENCY_SYMBOL: "USD",
+                DATA_SHORT_NAME: "Alibaba",
+                DATA_LONG_NAME: "Alibaba Group",
+                DATA_REGULAR_MARKET_PRICE: 87.22,
+                DATA_REGULAR_MARKET_TIME: 1765000000,
+                DATA_PRE_MARKET_TIME: 0,
+                DATA_POST_MARKET_TIME: 0,
+                DATA_OVERNIGHT_MARKET_TIME: None,
+            }
+        )
+    }
+    coordinator.last_update_success = True
+    coordinator.async_config_entry_first_refresh = AsyncMock()
+    coordinator.config_entry = entry
+
+    with (
+        patch(
+            "custom_components.yahoofinance.async_create_clientsession",
+            return_value=MagicMock(),
+        ),
+        patch(
+            "custom_components.yahoofinance.CrumbCoordinator.get_static_instance"
+        ) as mock_get_instance,
+        patch(
+            "custom_components.yahoofinance.YahooSymbolUpdateCoordinator",
+            return_value=coordinator,
+        ),
+    ):
+        mock_get_instance.return_value.try_get_crumb_cookies = AsyncMock(
+            return_value="crumb"
+        )
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+
+    state = hass.states.get("sensor.yahoofinance_baba")
+    assert state is not None
+    assert float(state.state) == 87.22

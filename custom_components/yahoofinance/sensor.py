@@ -291,14 +291,24 @@ class YahooFinanceSensor(
     def _get_market_price(self, symbol_data: dict) -> float | None:
         if not symbol_data:
             return None
+
+        # Yahoo may return null for optional market time/price fields (for
+        # example overnightMarketTime). Always fall back to the regular price.
+        regular_price = symbol_data.get(DATA_REGULAR_MARKET_PRICE)
         if not self._show_off_market_values:
-            return symbol_data[DATA_REGULAR_MARKET_PRICE]
-        price_time = 0
-        price = None
-        for t, p in TIME_PRICE_DATA_DICT.items():
-            if price_time < symbol_data[t]:
-                price_time = symbol_data[t]
-                price = symbol_data[p]
+            return regular_price
+
+        price_time = 0.0
+        price = regular_price
+        for time_key, price_key in TIME_PRICE_DATA_DICT.items():
+            candidate_time = convert_to_float(symbol_data.get(time_key))
+            if candidate_time is None or candidate_time <= 0:
+                continue
+            if candidate_time > price_time:
+                candidate_price = symbol_data.get(price_key)
+                if candidate_price is not None:
+                    price_time = candidate_time
+                    price = candidate_price
         return price
 
     def _get_target_currency_conversion(self) -> float | None:
@@ -412,7 +422,10 @@ class YahooFinanceSensor(
             if value[1]:
                 attr_value = self.safe_convert(attr_value, conversion)
 
-            if key in PERCENTAGE_DATA_KEYS_NEEDING_MULTIPLICATION:
+            if (
+                key in PERCENTAGE_DATA_KEYS_NEEDING_MULTIPLICATION
+                and attr_value is not None
+            ):
                 attr_value = attr_value * 100
 
             self._attr_extra_state_attributes[key] = self._round(attr_value)
